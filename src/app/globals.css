@@ -1,24 +1,44 @@
 @import "tailwindcss";
 
-:root {
-  --background: #090A0F;
-  --surface: #12141D;
-  --surface-light: #1E2230;
-  --border: rgba(255, 255, 255, 0.1);
-  --primary: #3B82F6;
-  --primary-hover: #2563EB;
-  --accent-cyan: #06B6D4;
-  --accent-purple: #8B5CF6;
-  --text: #FAFAFA;
-  --muted: #9CA3AF;
-  --danger: #EF4444;
-  --success: #10B981;
-  --radius: 20px;
+:root,
+html[data-theme="dark"] {
+  --background: #07090f;
+  --surface: #0e121d;
+  --surface-elevated: #141a29;
+  --surface-light: #1c2438;
+  --border: rgba(255, 255, 255, 0.09);
+  --primary: #3b82f6;
+  --primary-hover: #2563eb;
+  --accent-cyan: #06b6d4;
+  --accent-purple: #8b5cf6;
+  --text: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --muted: #94a3b8;
+  --danger: #ef4444;
+  --success: #10b981;
+  --warning: #f59e0b;
+  --radius: 18px;
+}
+
+html[data-theme="light"] {
+  --background: #f1f5f9;
+  --surface: #ffffff;
+  --surface-elevated: #f8fafc;
+  --surface-light: #e2e8f0;
+  --border: rgba(15, 23, 42, 0.1);
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --accent-cyan: #0891b2;
+  --accent-purple: #7c3aed;
+  --text: #0f172a;
+  --text-secondary: #334155;
+  --muted: #64748b;
+  --danger: #dc2626;
+  --success: #059669;
+  --warning: #d97706;
 }
 
 * {
-  margin: 0;
-  padding: 0;
   box-sizing: border-box;
 }
 
@@ -28,8 +48,26 @@ body {
   height: 100%;
   background: var(--background);
   color: var(--text);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   overflow: hidden;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* Light-mode compatibility overrides for utility surfaces */
+html[data-theme="light"] .theme-surface {
+  background-color: var(--surface) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+
+html[data-theme="light"] .theme-card {
+  background-color: var(--surface) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+
+html[data-theme="light"] .theme-muted {
+  color: var(--muted) !important;
 }
 
 /* Custom Scrollbars */
@@ -43,36 +81,28 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(148, 163, 184, 0.25);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(59, 130, 246, 0.5);
+  background: rgba(59, 130, 246, 0.55);
 }
 
-/* Glassmorphism utility */
 .glass-panel {
-  background: rgba(18, 20, 29, 0.75);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--surface) 82%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--border);
 }
 
-.glass-pill {
-  background: rgba(255, 255, 255, 0.05);
-  backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-/* Energetic Glow Animations */
 @keyframes auraPulse {
   0%, 100% {
-    box-shadow: 0 0 15px rgba(59, 130, 246, 0.4), 0 0 30px rgba(139, 92, 246, 0.2);
+    box-shadow: 0 0 18px rgba(59, 130, 246, 0.35), 0 0 36px rgba(6, 182, 212, 0.15);
     transform: scale(1);
   }
   50% {
-    box-shadow: 0 0 25px rgba(6, 182, 212, 0.6), 0 0 45px rgba(59, 130, 246, 0.4);
+    box-shadow: 0 0 28px rgba(6, 182, 212, 0.55), 0 0 54px rgba(59, 130, 246, 0.35);
     transform: scale(1.03);
   }
 }
@@ -81,7 +111,6 @@ body {
   animation: auraPulse 3s infinite ease-in-out;
 }
 
-/* Audio Equalizer Wave animation for TTS */
 @keyframes soundWave {
   0%, 100% {
     height: 4px;
@@ -94,24 +123,16 @@ body {
 .wave-bar {
   display: inline-block;
   width: 3px;
-  background: #3B82F6;
+  background: #3b82f6;
   border-radius: 2px;
-  animation: soundWave 1.2s infinite ease-in-out;
+  animation: soundWave 1.1s infinite ease-in-out;
 }
 
 .wave-bar:nth-child(1) { animation-delay: 0.1s; }
-.wave-bar:nth-child(2) { animation-delay: 0.3s; background: #06B6D4; }
-.wave-bar:nth-child(3) { animation-delay: 0.2s; background: #8B5CF6; }
-.wave-bar:nth-child(4) { animation-delay: 0.4s; background: #3B82F6; }
+.wave-bar:nth-child(2) { animation-delay: 0.25s; background: #06b6d4; }
+.wave-bar:nth-child(3) { animation-delay: 0.4s; background: #8b5cf6; }
+.wave-bar:nth-child(4) { animation-delay: 0.15s; background: #3b82f6; }
 
 button {
   cursor: pointer;
-  border: none;
-}
-
-input,
-textarea {
-  outline: none;
-  border: none;
-  background: none;
 }

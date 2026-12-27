@@ -1,9 +1,89 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import Link from "next/link";
+import {
+  FiActivity,
+  FiCamera,
+  FiCpu,
+  FiFolder,
+  FiGitBranch,
+  FiGlobe,
+  FiMonitor,
+  FiSmartphone,
+  FiTerminal,
+  FiZap,
+} from "react-icons/fi";
 import { useChat } from "@/context/ChatContext";
-import { FiZap, FiCpu, FiVolume2, FiCode, FiLayers } from "react-icons/fi";
+import { useUI } from "@/context/UIContext";
+import { askAI } from "@/services/ai";
+import VoiceButton from "../Voice/VoiceButton";
 import Message from "./Message";
+import TypingIndicator from "./TypingIndicator";
+
+const QUICK_ACTIONS = [
+  {
+    label: "System Health",
+    prompt: "Check my Windows CPU, RAM, disk, battery, and top running processes.",
+    icon: FiCpu,
+  },
+  {
+    label: "Capture Screen",
+    prompt: "Capture a screenshot of my desktop and list my open windows.",
+    icon: FiCamera,
+  },
+  {
+    label: "Preview Downloads",
+    prompt: "Preview organizing my Downloads folder in dry-run mode.",
+    icon: FiFolder,
+  },
+  {
+    label: "Find Duplicates",
+    prompt: "Find duplicate files in my Downloads folder.",
+    icon: FiZap,
+  },
+  {
+    label: "Git Status",
+    prompt: "Check git status and recent commits in the workspace.",
+    icon: FiGitBranch,
+  },
+  {
+    label: "AI News Search",
+    prompt: "Search the web for today's top AI engineering news and summarize 3 highlights.",
+    icon: FiGlobe,
+  },
+];
+
+const SUGGESTED_COMMANDS = [
+  {
+    title: "Organize & Audit Downloads",
+    desc: "Scan Downloads for duplicates and preview smart folder organization by file type.",
+    prompt: "Check my Downloads folder for duplicates and show me a dry-run organization plan.",
+    icon: FiFolder,
+    color: "text-blue-400",
+  },
+  {
+    title: "Autonomous Web Research",
+    desc: "Search the internet, open top results, and summarize verified findings.",
+    prompt: "Search the web for FastAPI and Next.js 16 performance best practices and summarize.",
+    icon: FiGlobe,
+    color: "text-cyan-400",
+  },
+  {
+    title: "Write & Run Python Script",
+    desc: "Generate a Python utility, execute it safely, and verify the output.",
+    prompt: "Write and run a Python script that prints the first 10 Fibonacci numbers and their sum.",
+    icon: FiTerminal,
+    color: "text-purple-400",
+  },
+  {
+    title: "Desktop Window Control",
+    desc: "Inspect open Windows apps, capture a screenshot, or launch programs.",
+    prompt: "List all currently open Windows applications and report system memory usage.",
+    icon: FiMonitor,
+    color: "text-emerald-400",
+  },
+];
 
 export default function MessageList() {
   const {
@@ -13,189 +93,223 @@ export default function MessageList() {
     setLoading,
     autoTTS,
     speakText,
+    currentConversation,
   } = useChat();
+  const { backendStatus, devicesCount, systemMetrics, recentTasks, emergencyStop } =
+    useUI();
 
   const bottomRef = useRef(null);
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({
-      behavior: "smooth",
-      block: "end",
-    });
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages]);
+
+  const sendSuggestion = (prompt) => {
+    window.dispatchEvent(
+      new CustomEvent("max-ai-suggestion", { detail: { prompt } })
+    );
+  };
 
   const regenerate = async (messageIndex) => {
     const userMessage = messages
       .slice(0, messageIndex)
       .reverse()
-      .find((message) => message.role === "user");
-
+      .find((m) => m.role === "user");
     if (!userMessage) return;
 
     setLoading(true);
-
     try {
       const priorHistory = messages.slice(0, messageIndex);
-      const response = await fetch("/api/chat", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          message: userMessage.content,
-          history: priorHistory,
-        }),
+      const response = await askAI(userMessage.content, priorHistory, {
+        conversationId: currentConversation?.backendId || null,
       });
-
-      if (!response.ok) {
-        throw new Error("Failed to regenerate response.");
-      }
-
-      const data = await response.json();
-
-      if (!data.success) {
-        throw new Error(data.error);
-      }
-
       addMessage({
         role: "assistant",
-        content: data.reply,
-        ragActive: data.ragActive,
+        content: response.content,
+        ragActive: response.ragActive,
+        task: response.task,
       });
-
-      if (autoTTS) {
-        speakText(data.reply);
-      }
+      if (autoTTS) speakText(response.content);
     } catch (error) {
-      console.error("Regenerate failed:", error);
+      addMessage({
+        role: "assistant",
+        content: `Regeneration failed: ${error.message}`,
+      });
     } finally {
       setLoading(false);
     }
   };
 
-  const handleEdit = (messageIndex, newContent) => {
-    updateMessage(messageIndex, newContent);
-  };
-
-  const sendSuggestion = (prompt) => {
-    const event = new CustomEvent("max-ai-suggestion", {
-      detail: {
-        prompt,
-      },
-    });
-
-    window.dispatchEvent(event);
-  };
-
   if (messages.length === 0) {
     return (
-      <div className="flex flex-1 items-center justify-center overflow-y-auto p-6">
-        <div className="w-full max-w-3xl text-center">
-          {/* Hero Avatar & Energetic Badge */}
-          <div className="mb-6 inline-flex relative">
-            <div className="flex items-center justify-center w-20 h-20 rounded-3xl bg-gradient-to-tr from-blue-600 via-indigo-500 to-cyan-400 text-white font-black text-3xl shadow-2xl shadow-blue-500/40 animate-aura">
-              🚀
+      <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-6">
+        <div className="mx-auto max-w-4xl space-y-6">
+          {/* Status Strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
+              <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
+                <span>Agent Engine</span>
+                <FiActivity
+                  className={
+                    emergencyStop
+                      ? "text-red-400"
+                      : backendStatus === "online"
+                      ? "text-emerald-400"
+                      : "text-amber-400"
+                  }
+                />
+              </div>
+              <div className="text-sm font-bold">
+                {emergencyStop
+                  ? "E-Stop Locked"
+                  : backendStatus === "online"
+                  ? "Autonomous Ready"
+                  : "Q&A Fallback"}
+              </div>
+            </div>
+
+            <Link
+              href="/devices"
+              className="rounded-2xl border border-white/10 bg-white/[0.03] p-3.5 hover:border-blue-500/40 transition"
+            >
+              <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
+                <span>Devices</span>
+                <FiSmartphone className="text-cyan-400" />
+              </div>
+              <div className="text-sm font-bold">{devicesCount} Connected</div>
+            </Link>
+
+            <Link
+              href="/monitor"
+              className="rounded-2xl border border-white/10 bg-white/[0.03] p-3.5 hover:border-blue-500/40 transition"
+            >
+              <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
+                <span>CPU / RAM</span>
+                <FiCpu className="text-indigo-400" />
+              </div>
+              <div className="text-sm font-bold">
+                {systemMetrics
+                  ? `${systemMetrics.cpu_percent}% / ${systemMetrics.memory_percent}%`
+                  : "Start Backend"}
+              </div>
+            </Link>
+
+            <Link
+              href="/tasks"
+              className="rounded-2xl border border-white/10 bg-white/[0.03] p-3.5 hover:border-blue-500/40 transition"
+            >
+              <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
+                <span>Recent Tasks</span>
+                <FiZap className="text-amber-400" />
+              </div>
+              <div className="text-sm font-bold">{recentTasks.length} Logged</div>
+            </Link>
+          </div>
+
+          {/* Hero + Prominent Voice Activation Button */}
+          <div className="rounded-3xl border border-white/10 bg-gradient-to-b from-blue-600/10 via-indigo-600/5 to-transparent p-6 sm:p-8 text-center">
+            <div className="flex justify-center mb-4">
+              <VoiceButton
+                size="lg"
+                onCommand={(cmd) => sendSuggestion(cmd)}
+                onTranscript={(txt) => sendSuggestion(txt)}
+              />
+            </div>
+            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">
+              Command{" "}
+              <span className="bg-gradient-to-r from-blue-400 via-indigo-400 to-cyan-400 bg-clip-text text-transparent">
+                MAX AI
+              </span>
+            </h1>
+            <p className="mt-2 text-sm text-slate-400 max-w-xl mx-auto">
+              Tap the Voice Orb or type below. MAX understands intent, plans multi-step workflows, executes Windows, file, terminal, and browser tasks, and verifies results.
+            </p>
+
+            {/* Quick Action Shortcuts */}
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              {QUICK_ACTIONS.map((qa) => {
+                const Icon = qa.icon;
+                return (
+                  <button
+                    key={qa.label}
+                    type="button"
+                    onClick={() => sendSuggestion(qa.prompt)}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3.5 py-1.5 text-xs font-medium hover:border-blue-500/40 hover:bg-blue-500/10 transition"
+                  >
+                    <Icon size={13} className="text-blue-400" />
+                    {qa.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          <h1 className="text-4xl sm:text-5xl font-extrabold text-white tracking-tight">
-            Hey! I&apos;m{" "}
-            <span className="bg-gradient-to-r from-blue-400 via-indigo-300 to-cyan-400 bg-clip-text text-transparent">
-              MAX AI
-            </span>
-          </h1>
-
-          <p className="mt-3 text-base sm:text-lg text-zinc-300 max-w-xl mx-auto font-medium">
-            Your ultra-energetic, high-vibe assistant powered by RAG context memory &amp; smart voice TTS!
-          </p>
-
-          {/* Feature Badges */}
-          <div className="mt-6 flex flex-wrap justify-center gap-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/10 border border-blue-500/20 text-blue-400">
-              <FiZap /> Ultra High-Energy Mode
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
-              <FiCpu /> RAG Chat History Memory
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-purple-500/10 border border-purple-500/20 text-purple-400">
-              <FiVolume2 /> Real-Time Voice TTS
-            </span>
+          {/* Suggested Autonomous Commands */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            {SUGGESTED_COMMANDS.map((card) => {
+              const Icon = card.icon;
+              return (
+                <button
+                  key={card.title}
+                  type="button"
+                  onClick={() => sendSuggestion(card.prompt)}
+                  className="group rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-left hover:border-blue-500/40 hover:bg-white/[0.06] transition"
+                >
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="font-bold text-sm group-hover:text-blue-400 transition">
+                      {card.title}
+                    </span>
+                    <Icon className={card.color} size={17} />
+                  </div>
+                  <p className="text-xs text-slate-400 leading-relaxed">
+                    {card.desc}
+                  </p>
+                </button>
+              );
+            })}
           </div>
 
-          {/* Energetic Cards */}
-          <div className="mt-10 grid grid-cols-1 gap-3.5 sm:grid-cols-2 text-left">
-            <button
-              type="button"
-              onClick={() =>
-                sendSuggestion("Remember my name is Sai and ask me what cool project we are building!")
-              }
-              className="group rounded-2xl border border-white/10 bg-[#121522]/80 p-4.5 transition-all hover:border-blue-500/40 hover:bg-[#1A1E30] hover:shadow-xl hover:shadow-blue-500/10"
-            >
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="font-bold text-white text-sm group-hover:text-blue-400 transition">
-                  🧠 Test RAG Context Memory
-                </span>
-                <FiCpu className="text-zinc-500 group-hover:text-blue-400" />
+          {/* Recent Tasks Preview */}
+          {recentTasks.length > 0 && (
+            <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-4">
+              <div className="flex items-center justify-between mb-3">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  Recent Autonomous Tasks
+                </h2>
+                <Link href="/tasks" className="text-xs text-blue-400 hover:underline">
+                  View all →
+                </Link>
               </div>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Tell MAX facts, then ask questions about earlier topics in the conversation!
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                sendSuggestion("Give me an energetic roadmap to master React 19 & Next.js 16!")
-              }
-              className="group rounded-2xl border border-white/10 bg-[#121522]/80 p-4.5 transition-all hover:border-cyan-500/40 hover:bg-[#1A1E30] hover:shadow-xl hover:shadow-cyan-500/10"
-            >
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="font-bold text-white text-sm group-hover:text-cyan-400 transition">
-                  ⚡ React &amp; Next.js Roadmap
-                </span>
-                <FiCode className="text-zinc-500 group-hover:text-cyan-400" />
+              <div className="space-y-2">
+                {recentTasks.slice(0, 3).map((t) => (
+                  <div
+                    key={t.id}
+                    className="flex items-center justify-between gap-3 rounded-xl bg-white/[0.03] px-3 py-2 text-xs"
+                  >
+                    <span className="truncate font-medium">{t.user_command}</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          t.status === "completed"
+                            ? "bg-emerald-500/15 text-emerald-400"
+                            : t.status === "failed"
+                            ? "bg-red-500/15 text-red-400"
+                            : "bg-blue-500/15 text-blue-400"
+                        }`}
+                      >
+                        {t.status}
+                      </span>
+                      {t.duration_ms != null && (
+                        <span className="text-slate-500">
+                          {(t.duration_ms / 1000).toFixed(1)}s
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Get an upbeat, structured step-by-step developer guide with code snippets.
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                sendSuggestion("Generate a full high-performance async API handler in Node.js!")
-              }
-              className="group rounded-2xl border border-white/10 bg-[#121522]/80 p-4.5 transition-all hover:border-purple-500/40 hover:bg-[#1A1E30] hover:shadow-xl hover:shadow-purple-500/10"
-            >
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="font-bold text-white text-sm group-hover:text-purple-400 transition">
-                  💻 High-Performance Code
-                </span>
-                <FiLayers className="text-zinc-500 group-hover:text-purple-400" />
-              </div>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Clean, production-ready code with detailed explanations.
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                sendSuggestion("Give me 3 energetic tips for building an incredible AI Assistant mobile app!")
-              }
-              className="group rounded-2xl border border-white/10 bg-[#121522]/80 p-4.5 transition-all hover:border-emerald-500/40 hover:bg-[#1A1E30] hover:shadow-xl hover:shadow-emerald-500/10"
-            >
-              <div className="flex items-center justify-between mb-1.5">
-                <span className="font-bold text-white text-sm group-hover:text-emerald-400 transition">
-                  📱 Mobile AI Strategy
-                </span>
-                <FiZap className="text-zinc-500 group-hover:text-emerald-400" />
-              </div>
-              <p className="text-xs text-zinc-400 leading-relaxed">
-                Actionable tips for building MAX Mobile Android &amp; iOS React Native apps.
-              </p>
-            </button>
-          </div>
+            </div>
+          )}
         </div>
         <div ref={bottomRef} />
       </div>
@@ -211,19 +325,20 @@ export default function MessageList() {
           role={message.role}
           content={message.content}
           ragActive={message.ragActive}
+          task={message.task}
+          attachmentName={message.attachmentName}
           onRegenerate={
-            message.role === "assistant"
-              ? () => regenerate(index)
-              : undefined
+            message.role === "assistant" ? () => regenerate(index) : undefined
           }
           onEdit={
             message.role === "user"
-              ? (newContent) => handleEdit(index, newContent)
+              ? (newContent) => updateMessage(index, newContent)
               : undefined
           }
         />
       ))}
+      <TypingIndicator />
       <div ref={bottomRef} />
     </div>
   );
-}
+}

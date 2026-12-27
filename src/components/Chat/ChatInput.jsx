@@ -1,328 +1,235 @@
 "use client";
 
-import { useEffect, useState } from "react";
-
+import { useCallback, useEffect, useRef, useState } from "react";
+import toast from "react-hot-toast";
 import Composer from "./composer/Composer";
-
 import { useChat } from "@/context/ChatContext";
+import { useUI } from "@/context/UIContext";
 import { askAI } from "@/services/ai";
-
-import { parseCommand } from "@/services/commandParser";
 
 export default function ChatInput() {
   const [text, setText] = useState("");
-
-  const [pendingCommand, setPendingCommand] =
-    useState(null);
+  const [attachment, setAttachment] = useState(null);
 
   const {
     messages,
     addMessage,
+    setBackendChatId,
+    currentChatId,
+    currentConversation,
     setLoading,
     loading,
+    abortControllerRef,
+    stopGeneration,
     autoTTS,
     speakText,
   } = useChat();
 
-  /*
-   * NORMAL AI MESSAGE
-   */
+  const {
+    activeTask,
+    cancelTask,
+    setActiveTask,
+    refreshSystemSnapshot,
+    pendingApproval,
+    resolveApproval,
+  } = useUI();
 
-  const sendAIMessage = async (prompt) => {
-    if (!prompt?.trim()) return;
-
-    addMessage({
-      role: "user",
-      content: prompt,
-    });
-
-    setLoading(true);
-
-    try {
-      // Pass full message history for RAG / context retrieval
-      const response = await askAI(prompt, messages);
+  const sendAIMessage = useCallback(
+    async (prompt) => {
+      if (!prompt?.trim() || loading) return;
+      const cleanPrompt = prompt.trim();
+      const attached = attachment;
+      setAttachment(null);
 
       addMessage({
-        role: "assistant",
-        content: response.content,
-        ragActive: response.ragActive,
+        role: "user",
+        content: cleanPrompt,
+        attachmentName: attached?.filename || null,
       });
 
-      if (autoTTS) {
-        speakText(response.content);
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      setLoading(true);
+
+      try {
+        const response = await askAI(cleanPrompt, messages, {
+          conversationId: currentConversation?.backendId || null,
+          source: "web",
+          attachment: attached,
+          signal: controller.signal,
+        });
+
+        if (response.conversationId && currentChatId) {
+          setBackendChatId(currentChatId, response.conversationId);
+        }
+        if (response.task) {
+          setActiveTask(response.task);
+          // If a step opened a website URL (e.g. open youtube), open it in the user's browser
+          for (const st of response.task.steps || []) {
+            const r = st.result || st.data;
+            if (
+              st.verified &&
+              (st.tool_name === "open_app" || st.tool_name === "browser_open") &&
+              r?.url &&
+              String(r.url).startsWith("http")
+            ) {
+              const targetUrl = r.url;
+              const win = window.open(targetUrl, "_blank", "noopener,noreferrer");
+              if (!win || win.closed) {
+                toast(
+                  (t) => (
+                    <div className="flex items-center gap-3">
+                      <span>Pop-up blocked for {targetUrl}</span>
+                      <a
+                        href={targetUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => toast.dismiss(t.id)}
+                        className="rounded-lg bg-blue-600 px-2.5 py-1 text-xs font-bold text-white"
+                      >
+                        Open ↗
+                      </a>
+                    </div>
+                  ),
+                  { duration: 8000 }
+                );
+              }
+            }
+          }
+        }
+
+        addMessage({
+          role: "assistant",
+          content: response.content,
+          ragActive: response.ragActive,
+          task: response.task,
+          backendConversationId: response.conversationId,
+        });
+
+        if (autoTTS) {
+          speakText(response.content);
+        }
+        refreshSystemSnapshot();
+      } catch (error) {
+        if (error.name === "AbortError") {
+          addMessage({
+            role: "assistant",
+            content: "⏹️ Generation stopped.",
+          });
+        } else {
+          toast.error(error.message || "Request failed");
+          addMessage({
+            role: "assistant",
+            content: `❌ **Error:** ${
+              error.message || "Could not complete your request."
+            }`,
+          });
+        }
+      } finally {
+        abortControllerRef.current = null;
+        setLoading(false);
       }
-    } catch (error) {
-      console.error(
-        "AI request failed:",
-        error
-      );
+    },
+    [
+      loading,
+      attachment,
+      addMessage,
+      abortControllerRef,
+      setLoading,
+      messages,
+      currentConversation,
+      currentChatId,
+      setBackendChatId,
+      setActiveTask,
+      autoTTS,
+      speakText,
+      refreshSystemSnapshot,
+    ]
+  );
 
-      addMessage({
-        role: "assistant",
-        content:
-          "⚡ Oops! Something went wrong processing your request. Please try again!",
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  /*
-   * COMMAND HANDLER
-   */
-
-  const processCommand = async (input) => {
-    if (loading) return;
-
-    const parsed = parseCommand(input);
-
-    console.log(
-      "MAX COMMAND:",
-      parsed
-    );
-
-    /*
-     * CALL
-     */
-
-    if (parsed.type === "call") {
-      setPendingCommand(parsed);
-
-      return;
-    }
-
-    /*
-     * OPEN
-     */
-
-    if (parsed.type === "open") {
-      addMessage({
-        role: "user",
-        content: input,
-      });
-
-      addMessage({
-        role: "assistant",
-        content: `I understood that you want me to open "${parsed.target}". Phone app integration will be connected in the mobile MAX app.`,
-      });
-
-      return;
-    }
-
-    /*
-     * SEARCH
-     */
-
-    if (parsed.type === "search") {
-      addMessage({
-        role: "user",
-        content: input,
-      });
-
-      addMessage({
-        role: "assistant",
-        content: `I understood that you want me to search for "${parsed.query}".`,
-      });
-
-      return;
-    }
-
-    /*
-     * MESSAGE
-     */
-
-    if (parsed.type === "message") {
-      addMessage({
-        role: "user",
-        content: input,
-      });
-
-      addMessage({
-        role: "assistant",
-        content: `I understood that you want to send a message to "${parsed.target}". Messaging integration will be connected in the mobile MAX app.`,
-      });
-
-      return;
-    }
-
-    /*
-     * NORMAL AI CHAT
-     */
-
-    await sendAIMessage(input);
-  };
-
-  /*
-   * SEND BUTTON / ENTER
-   */
-
-  const sendMessage = async (
-    messageText = text
-  ) => {
-    if (loading) return;
-
-    if (!messageText?.trim()) return;
-
-    const prompt = messageText.trim();
-
-    setText("");
-
-    await processCommand(prompt);
-  };
-
-  /*
-   * VOICE COMMAND
-   */
-
-  const handleVoiceCommand = (command) => {
-    if (loading) return;
-
-    if (!command?.trim()) return;
-
-    setText("");
-
-    processCommand(command);
-  };
-
-  /*
-   * SUGGESTION BUTTONS
-   */
+  const sendRef = useRef(sendAIMessage);
+  useEffect(() => {
+    sendRef.current = sendAIMessage;
+  }, [sendAIMessage]);
 
   useEffect(() => {
     const handleSuggestion = (event) => {
-      const prompt =
-        event.detail?.prompt;
-
+      const prompt = event.detail?.prompt;
       if (!prompt) return;
-
-      processCommand(prompt);
+      sendRef.current(prompt);
     };
+    window.addEventListener("max-ai-suggestion", handleSuggestion);
+    return () =>
+      window.removeEventListener("max-ai-suggestion", handleSuggestion);
+  }, []);
 
-    window.addEventListener(
-      "max-ai-suggestion",
-      handleSuggestion
-    );
-
-    return () => {
-      window.removeEventListener(
-        "max-ai-suggestion",
-        handleSuggestion
-      );
-    };
-  }, [loading]);
-
-  /*
-   * CONFIRM CALL
-   */
-
-  const confirmCall = () => {
-    if (!pendingCommand) return;
-
-    const name =
-      pendingCommand.contactName;
-
-    addMessage({
-      role: "user",
-      content: `MAX call ${name}`,
-    });
-
-    addMessage({
-      role: "assistant",
-      content: `Call request confirmed for "${name}". Contact and phone integration will be handled by the mobile MAX app.`,
-    });
-
-    speakResponse(
-      `Call request confirmed for ${name}.`
-    );
-
-    setPendingCommand(null);
+  const handleSend = () => {
+    if (loading || !text.trim()) return;
+    const prompt = text.trim();
+    setText("");
+    sendAIMessage(prompt);
   };
 
-  /*
-   * CANCEL CALL
-   */
-
-  const cancelCall = () => {
-    if (!pendingCommand) return;
-
-    addMessage({
-      role: "assistant",
-      content: `Okay, I won't call ${pendingCommand.contactName}.`,
-    });
-
-    setPendingCommand(null);
+  const handleStop = () => {
+    stopGeneration();
+    if (
+      activeTask?.id &&
+      ["planning", "running", "awaiting_approval"].includes(activeTask.status)
+    ) {
+      cancelTask(activeTask.id);
+    }
   };
 
   return (
-    <div className="p-5">
-
-      {/* CALL CONFIRMATION */}
-
-      {pendingCommand && (
-        <div className="mb-4 rounded-2xl border border-yellow-600/40 bg-yellow-500/10 p-4">
-
-          <p className="text-sm text-zinc-300">
-            Do you want MAX to call:
-          </p>
-
-          <p className="mt-1 text-lg font-semibold text-white">
-            {pendingCommand.contactName}
-          </p>
-
-          <div className="mt-4 flex gap-2">
-
-            <button
-              type="button"
-              onClick={confirmCall}
-              className="rounded-lg bg-green-600 px-4 py-2 text-sm font-medium text-white hover:bg-green-700"
-            >
-              Confirm Call
-            </button>
-
-            <button
-              type="button"
-              onClick={cancelCall}
-              className="rounded-lg bg-zinc-700 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-600"
-            >
-              Cancel
-            </button>
-
+    <div className="px-4 sm:px-6 pb-4 pt-2">
+      {pendingApproval && (
+        <div className="mb-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs">
+            <div className="font-bold text-amber-300">
+              🛡️ Confirm {pendingApproval.risk_level}-Risk Action
+            </div>
+            <div className="text-slate-200 mt-0.5">
+              {pendingApproval.title} (<code>{pendingApproval.tool_name}</code>)
+            </div>
           </div>
-
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => resolveApproval(pendingApproval.task_id, true)}
+              className="rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+            >
+              Approve & Continue
+            </button>
+            <button
+              type="button"
+              onClick={() => resolveApproval(pendingApproval.task_id, false)}
+              className="rounded-xl bg-zinc-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-zinc-600"
+            >
+              Reject
+            </button>
+          </div>
         </div>
       )}
 
-      <Composer
-        value={text}
-        onChange={(e) =>
-          setText(e.target.value)
-        }
-        onKeyDown={(e) => {
-          if (
-            e.key === "Enter" &&
-            !e.shiftKey
-          ) {
-            e.preventDefault();
-
-            sendMessage();
-          }
-        }}
-        onSend={() =>
-          sendMessage()
-        }
-        onVoiceCommand={
-          handleVoiceCommand
-        }
-        disabled={loading}
-        loading={loading}
-      />
-
-      <p className="mt-3 text-center text-xs text-zinc-500">
-        {loading
-          ? "MAX is processing your request..."
-          : 'Say "MAX" followed by your command.'}
-      </p>
-
+      <div className="mx-auto max-w-4xl">
+        <Composer
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              handleSend();
+            }
+          }}
+          onSend={handleSend}
+          onStop={handleStop}
+          onVoiceCommand={(cmd) => sendAIMessage(cmd)}
+          attachment={attachment}
+          onAttachmentChange={setAttachment}
+          disabled={loading}
+          loading={loading}
+        />
+      </div>
     </div>
   );
 }
