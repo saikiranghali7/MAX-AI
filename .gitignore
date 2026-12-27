@@ -46,3 +46,49 @@ next-env.d.ts
 node_modules/
 .next/
 .expo/
+# Environment and secrets
+.env
+.env.*
+!.env.example
+!.env.sample
+.max_secret
+**/.max_secret
+
+# Databases
+*.db
+*.sqlite
+*.sqlite3
+*.db-shm
+*.db-wal
+
+# Runtime data
+**/data/audio/
+**/data/downloads/
+**/data/screenshots/
+**/data/uploads/
+
+# Node
+node_modules/
+.next/
+dist/
+build/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Expo
+.expo/
+.expo-shared/
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
